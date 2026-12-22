@@ -375,6 +375,25 @@ RSpec.describe BlueprinterC do
       expect(results).to eq(Array.new(8) { |n| [{ json: "{\"v\":#{n}}" }.to_json] })
     end
 
+    it 'collects finished documents before they pile up, unless the app disabled collection' do
+      big = blueprint { field(:a) { |o| o[:a] } }
+      object = { a: 'y' * 100_000 }
+      runs = lambda do
+        before = GC.count
+        200.times { big.render(object) }
+        GC.count - before
+      end
+      GC.start
+      expect(runs.call).to be_between(3, 20)
+      GC.disable
+      begin
+        expect(runs.call).to eq(0)
+        expect(GC.disable).to be(true)
+      ensure
+        GC.enable
+      end
+    end
+
     it 'does not leak when rendering or raising' do
       failing = blueprint { field(:a) { |o| o[:a] || raise('x') } }
       rss = -> { Integer(`ps -o rss= -p #{Process.pid}`) }

@@ -19,6 +19,12 @@ UserBlueprint.render(user, view: :extended)
 `render` writes JSON straight into the String it returns, with no intermediate Hash. It still builds Hashes for a view
 with transformers, for a blueprint that overrides `hashify`, and for a custom `config.generator`.
 
+## Memory
+
+`render` asks Ruby for a minor garbage collection once it has written 4 MB of JSON, if none has run since the last check.
+Without this, Ruby would let 16 to 32 MB of finished documents pile up first, because a render allocates so few objects.
+Nothing happens while `GC.disable` is in effect.
+
 ## Build and test
 
 Needs CRuby 3.1 or newer and a C compiler.

@@ -22,6 +22,7 @@
     X(unless_callable, "unless_callable") X(index, "[]") X(is_empty, "empty?") X(jsonify, "jsonify") X(map, "map")    \
     X(merge, "merge") X(method, "method") X(name, "name") X(options, "options") X(owner, "owner")                     \
     X(parameters, "parameters") X(plain_to_json, "plain_to_json?") X(pre_render, "pre_render")                        \
+    X(start, "start")                                                                                                 \
     X(strftime, "strftime") X(to_s, "to_s") X(transform, "transform") X(view_collection, "view_collection")           \
     X(iv_array_like, "@_array_like_classes") X(iv_association_default, "@association_default") X(iv_cache, "@cache")  \
     X(iv_configuration, "@_configuration") X(iv_datetime_format, "@datetime_format") X(iv_extensions, "@extensions")  \
@@ -30,7 +31,8 @@
 
 #define SYMS(X)                                                                                                       \
     X(block) X(blueprint) X(datetime_format) X(default) X(default_if) X(exclude_if_nil) X(fields) X(generate)         \
-    X(hashify) X(local_options) X(meta) X(opt) X(options) X(req) X(rest) X(root) X(transformers) X(view) X(view_name)
+    X(hashify) X(local_options) X(meta) X(opt) X(options) X(req) X(rest) X(root) X(transformers) X(view) X(view_name) \
+    X(full_mark)
 
 #define CLASSES(X)                                                                                                    \
     X(blueprinter, "Blueprinter") X(native, "BlueprinterC") X(rendering, "BlueprinterC::Rendering")                   \
@@ -946,6 +948,30 @@ static int can_stream(VALUE config, const call_t *call) {
     return !(RSTRING_LEN(name) == 4 && memcmp(RSTRING_PTR(name), "meta", 4) == 0);
 }
 
+/*
+ * JSON written since the last garbage collection. A render allocates one object, so Ruby sees no reason to collect until
+ * malloc has handed out 16 to 32 MB, and finished documents pile up until then. Asking for a minor collection sooner
+ * keeps the process small. Access is serialized by the GVL.
+ */
+#define GARBAGE_LIMIT ((size_t)4 << 20)
+static size_t written_bytes, written_gc_count;
+
+COLD static void collect_garbage(void) {
+    if (RTEST(rb_gc_disable())) return; /* The app turned collection off, so leave it off. */
+    rb_gc_enable();
+    VALUE keywords = rb_hash_new();
+    rb_hash_aset(keywords, sym_full_mark, Qfalse);
+    rb_funcallv_kw(rb_mGC, id_start, 1, &keywords, RB_PASS_KEYWORDS);
+}
+
+/* Called before a render allocates its buffer, when the caller has usually let go of the previous document. */
+HOT_INLINE void limit_garbage(void) {
+    if (LIKELY(written_bytes < GARBAGE_LIMIT)) return;
+    if (rb_gc_count() == written_gc_count) collect_garbage();
+    written_bytes = 0;
+    written_gc_count = rb_gc_count();
+}
+
 static VALUE render(int argc, VALUE *argv, VALUE klass) {
     ctx_t ctx;
     call_t call;
@@ -957,6 +983,7 @@ static VALUE render(int argc, VALUE *argv, VALUE klass) {
 
     view_plan *view = require_view(plan, call.opts.view);
     size_t count = is_array(call.object) && RARRAY_LEN(call.object) > 0 ? (size_t)RARRAY_LEN(call.object) : 1;
+    limit_garbage();
     out_init(&ctx.out, view->avg_bytes * count + view->avg_bytes / 8 + 64);
 
     if (RTEST(call.root)) {
@@ -979,6 +1006,7 @@ static VALUE render(int argc, VALUE *argv, VALUE klass) {
         out_byte(&ctx.out, '}');
     }
     RB_GC_GUARD(owner);
+    written_bytes += ctx.out.len;
     VALUE result = out_finish(&ctx.out);
     RB_GC_GUARD(ctx.out.string);
     return result;
