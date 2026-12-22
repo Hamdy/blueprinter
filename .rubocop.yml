@@ -5,6 +5,8 @@ AllCops:
     - 'lib/generators/**/*'
     - 'tmp/**/*'
     - 'spec/**/*'
+    - 'c/benchmark/**/*'
+    - 'c/spec/**/*'
     - 'vendor/**/*' # added by github actions
 
 Style/Documentation:
