@@ -109,17 +109,8 @@ unsafe extern "C" fn plan_mark(ptr: *mut c_void) {
         rb_gc_mark(view.transformers);
         for f in view.fields.iter() {
             for v in [
-                f.field,
-                f.name,
-                f.method,
-                f.extractor,
-                f.options,
-                f.block,
-                f.datetime_format,
-                f.default,
-                f.blueprint,
-                f.view,
-                f.assoc_options,
+                f.field, f.name, f.method, f.extractor, f.options, f.block, f.datetime_format, f.default, f.blueprint,
+                f.view, f.assoc_options,
             ] {
                 if v != 0 && v != UNDEF {
                     rb_gc_mark(v);
@@ -143,8 +134,7 @@ unsafe extern "C" fn plan_size(ptr: *const c_void) -> size_t {
     let views = &*plan.views.get();
     let mut size = std::mem::size_of::<Plan>() + views.capacity() * std::mem::size_of::<usize>();
     for v in views.iter() {
-        size += std::mem::size_of::<ViewPlan>()
-            + v.fields.capacity() * std::mem::size_of::<FieldPlan>();
+        size += std::mem::size_of::<ViewPlan>() + v.fields.capacity() * std::mem::size_of::<FieldPlan>();
         size += v.fields.iter().map(|f| f.key.len()).sum::<usize>();
     }
     size as _
@@ -191,11 +181,7 @@ unsafe fn build_plan<'a>(klass: VALUE, collection: VALUE) -> (&'a Plan, VALUE) {
     let snapshot = rb_ivar_get(collection, g.iv_cache);
     let hashify = send1(klass, g.method, g.sym_hashify);
     let native = send0(hashify, g.owner) == g.rendering;
-    let plan = Box::into_raw(Box::new(Plan {
-        snapshot,
-        native,
-        views: UnsafeCell::new(Vec::new()),
-    }));
+    let plan = Box::into_raw(Box::new(Plan { snapshot, native, views: UnsafeCell::new(Vec::new()) }));
     let owner = rb_data_typed_object_wrap(g.object_class, plan as *mut c_void, &PLAN_TYPE.0);
     rb_ivar_set(collection, g.iv_plan, owner);
     (&*plan, owner)
@@ -260,11 +246,7 @@ unsafe fn compile_field(field: VALUE) -> (FieldPlan, bool) {
     let opt = |key: VALUE| rb_hash_aref(options, key);
     let opt_or_zero = |key: VALUE| {
         let v = opt(key);
-        if truthy(v) {
-            v
-        } else {
-            0
-        }
+        if truthy(v) { v } else { 0 }
     };
 
     let named_method = is_symbol(method) || is_string(method);
@@ -344,24 +326,16 @@ unsafe fn compile_field(field: VALUE) -> (FieldPlan, bool) {
 
 /// Escapes an output name once, as `,"name":`. The flag is false when the name has to go through a Hash instead.
 unsafe fn compile_key(name: VALUE) -> (Box<[u8]>, bool) {
-    let string = if is_symbol(name) {
-        rb_sym2str(name)
-    } else {
-        name
-    };
+    let string = if is_symbol(name) { rb_sym2str(name) } else { name };
     if !is_string(string) || !is_clean_utf8(string) {
         return (Box::default(), false);
     }
     let mut out = Out::with_capacity(RSTRING_LEN(string) as usize + 32);
     out.byte(b',');
-    out.quoted(
-        RSTRING_PTR(string) as *const u8,
-        RSTRING_LEN(string) as usize,
-    );
+    out.quoted(RSTRING_PTR(string) as *const u8, RSTRING_LEN(string) as usize);
     out.byte(b':');
     let ruby = out.finish();
-    let bytes =
-        std::slice::from_raw_parts(RSTRING_PTR(ruby) as *const u8, RSTRING_LEN(ruby) as usize);
+    let bytes = std::slice::from_raw_parts(RSTRING_PTR(ruby) as *const u8, RSTRING_LEN(ruby) as usize);
     let key = bytes.into();
     keep_alive(ruby);
     (key, true)
@@ -387,13 +361,10 @@ unsafe fn is_symbol_proc(block: VALUE) -> bool {
     let g = g();
     let params = send0(block, g.parameters);
     RARRAY_LEN(params) == 2
-        && [g.sym_req, g.sym_rest]
-            .iter()
-            .enumerate()
-            .all(|(i, &kind)| {
-                let param = rb_ary_entry(params, i as _);
-                RARRAY_LEN(param) == 1 && rb_ary_entry(param, 0) == kind
-            })
+        && [g.sym_req, g.sym_rest].iter().enumerate().all(|(i, &kind)| {
+            let param = rb_ary_entry(params, i as _);
+            RARRAY_LEN(param) == 1 && rb_ary_entry(param, 0) == kind
+        })
 }
 
 /// True when a block only takes plain positional parameters and has at most `given` of them, so passing one more

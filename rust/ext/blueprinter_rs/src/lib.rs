@@ -44,22 +44,12 @@ struct Opts {
 
 impl Opts {
     fn new(view: VALUE) -> Self {
-        Opts {
-            parent: std::ptr::null_mut(),
-            base: 0,
-            full: 0,
-            view,
-            render_options: 0,
-        }
+        Opts { parent: std::ptr::null_mut(), base: 0, full: 0, view, render_options: 0 }
     }
 
     unsafe fn base(&mut self) -> VALUE {
         if self.base == 0 {
-            self.base = if self.parent.is_null() {
-                self.stripped()
-            } else {
-                (*self.parent).full()
-            };
+            self.base = if self.parent.is_null() { self.stripped() } else { (*self.parent).full() };
         }
         self.base
     }
@@ -127,8 +117,7 @@ impl Ctx {
             return true;
         }
         // The first class is always Array.
-        (1..RARRAY_LEN(self.array_like))
-            .any(|i| rb_obj_is_kind_of(v, rb_ary_entry(self.array_like, i)) == QTRUE)
+        (1..RARRAY_LEN(self.array_like)).any(|i| rb_obj_is_kind_of(v, rb_ary_entry(self.array_like, i)) == QTRUE)
     }
 
     unsafe fn pre_render(&self, mut object: VALUE, klass: VALUE, opts: &mut Opts) -> VALUE {
@@ -191,9 +180,7 @@ unsafe fn skip(f: &FieldPlan, object: VALUE, opts: &mut Opts) -> bool {
 
 unsafe fn call_block(f: &FieldPlan, object: VALUE, opts: &mut Opts) -> VALUE {
     // A lone Array argument would be spread over a `|a,|` block, so Arrays always take the full call.
-    if f.block_call == BlockCall::Symbol
-        || (f.block_call == BlockCall::ObjectOnly && !is_array(object))
-    {
+    if f.block_call == BlockCall::Symbol || (f.block_call == BlockCall::ObjectOnly && !is_array(object)) {
         return rb_proc_call_with_block(f.block, 1, &object, NIL);
     }
     let args = [object, opts.full()];
@@ -234,18 +221,13 @@ unsafe fn format_datetime(ctx: &Ctx, f: &FieldPlan, value: VALUE) -> VALUE {
         }
         return value;
     }
-    let format = if f.datetime_format != 0 {
-        f.datetime_format
-    } else {
-        ctx.datetime_format
-    };
+    let format = if f.datetime_format != 0 { f.datetime_format } else { ctx.datetime_format };
     if is_string(format) {
         send1(value, g.strftime, format)
     } else if rb_obj_is_proc(format) == QTRUE {
         send1(format, g.call, value)
     } else {
-        let message =
-            rb_str_new_cstr(c"Cannot format DateTime object with invalid formatter: ".as_ptr());
+        let message = rb_str_new_cstr(c"Cannot format DateTime object with invalid formatter: ".as_ptr());
         rb_str_append(message, rb_obj_as_string(rb_obj_class(format)));
         rb_exc_raise(rb_exc_new_str(g.invalid_datetime, message));
     }
@@ -259,11 +241,7 @@ unsafe fn use_default(ctx: &Ctx, f: &FieldPlan, value: VALUE) -> bool {
         EmptyType::Collection => ctx.is_array_like(value) && truthy(send0(value, g().is_empty)),
         EmptyType::Hash => is_hash(value) && truthy(send0(value, g().is_empty)),
         EmptyType::String => {
-            let s = if is_string(value) {
-                value
-            } else {
-                send0(value, g().to_s)
-            };
+            let s = if is_string(value) { value } else { send0(value, g().to_s) };
             is_string(s) && RSTRING_LEN(s) == 0
         }
     }
@@ -297,18 +275,10 @@ unsafe fn extract_field(ctx: &Ctx, f: &FieldPlan, object: VALUE, opts: &mut Opts
 enum Associated {
     /// Render as is; no blueprint applies.
     Default(VALUE),
-    Render {
-        value: VALUE,
-        klass: VALUE,
-    },
+    Render { value: VALUE, klass: VALUE },
 }
 
-unsafe fn extract_association(
-    ctx: &Ctx,
-    f: &FieldPlan,
-    object: VALUE,
-    opts: &mut Opts,
-) -> Associated {
+unsafe fn extract_association(ctx: &Ctx, f: &FieldPlan, object: VALUE, opts: &mut Opts) -> Associated {
     let value = if f.kind == Kind::Assoc {
         match read_auto(ctx, f, object, opts) {
             NIL => ctx.field_default,
@@ -318,45 +288,27 @@ unsafe fn extract_association(
         extract_custom(f, object, opts)
     };
     if use_default(ctx, f, value) {
-        return Associated::Default(if f.default != UNDEF {
-            f.default
-        } else {
-            ctx.association_default
-        });
+        return Associated::Default(if f.default != UNDEF { f.default } else { ctx.association_default });
     }
-    Associated::Render {
-        value,
-        klass: f.blueprint,
-    }
+    Associated::Render { value, klass: f.blueprint }
 }
 
 /// Builds the nested blueprint's options, then resolves the blueprint, in the order `AssociationExtractor` does.
 #[inline(always)]
-unsafe fn nested(
-    f: &FieldPlan,
-    object: VALUE,
-    value: VALUE,
-    klass: VALUE,
-    opts: &mut Opts,
-) -> (Opts, VALUE, bool) {
+unsafe fn nested(f: &FieldPlan, object: VALUE, value: VALUE, klass: VALUE, opts: &mut Opts) -> (Opts, VALUE, bool) {
     let g = g();
     let mut inner = Opts::new(f.view);
     if f.assoc_options == 0 {
         inner.parent = opts;
     } else {
-        let extra = if f.assoc_options_callable {
-            send1(f.assoc_options, g.call, object)
-        } else {
-            f.assoc_options
-        };
+        let extra = if f.assoc_options_callable { send1(f.assoc_options, g.call, object) } else { f.assoc_options };
         inner.base = send1(opts.full(), g.merge, extra);
     }
     if !f.blueprint_is_proc {
         return (inner, klass, true);
     }
     let klass = send1(klass, g.call, value);
-    let is_blueprint =
-        is_a(klass, ruby_value_type::RUBY_T_CLASS) && rb_class_inherited_p(klass, g.base) == QTRUE;
+    let is_blueprint = is_a(klass, ruby_value_type::RUBY_T_CLASS) && rb_class_inherited_p(klass, g.base) == QTRUE;
     (inner, klass, is_blueprint)
 }
 
@@ -399,14 +351,7 @@ unsafe fn map_each<F: FnMut(VALUE) -> VALUE>(object: VALUE, each: &mut F) -> VAL
     ) -> VALUE {
         (*(data as *mut F))(item)
     }
-    rb_block_call(
-        object,
-        g().map,
-        0,
-        std::ptr::null(),
-        Some(trampoline::<F>),
-        each as *mut F as VALUE,
-    )
+    rb_block_call(object, g().map, 0, std::ptr::null(), Some(trampoline::<F>), each as *mut F as VALUE)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -426,23 +371,14 @@ unsafe fn hashify_native(ctx: &mut Ctx, klass: VALUE, object: VALUE, opts: &mut 
     result
 }
 
-unsafe fn hashify_with(
-    ctx: &mut Ctx,
-    plan: &Plan,
-    klass: VALUE,
-    object: VALUE,
-    opts: &mut Opts,
-) -> VALUE {
+unsafe fn hashify_with(ctx: &mut Ctx, plan: &Plan, klass: VALUE, object: VALUE, opts: &mut Opts) -> VALUE {
     let view = find_view(plan, opts.view);
     let object = ctx.pre_render(object, klass, opts);
     if is_array(object) {
         let result = rb_ary_new_capa(RARRAY_LEN(object));
         let mut i = 0;
         while i < RARRAY_LEN(object) {
-            rb_ary_push(
-                result,
-                object_to_hash(ctx, view, rb_ary_entry(object, i), opts),
-            );
+            rb_ary_push(result, object_to_hash(ctx, view, rb_ary_entry(object, i), opts));
             i += 1;
         }
         keep_alive(object);
@@ -489,12 +425,7 @@ unsafe fn object_to_hash(ctx: &mut Ctx, view: &ViewPlan, object: VALUE, opts: &m
     let mut i = 0;
     while i < RARRAY_LEN(view.transformers) {
         let args = [result, object, opts.full()];
-        rb_funcallv(
-            rb_ary_entry(view.transformers, i),
-            g().transform,
-            3,
-            args.as_ptr(),
-        );
+        rb_funcallv(rb_ary_entry(view.transformers, i), g().transform, 3, args.as_ptr());
         i += 1;
     }
     result
@@ -502,13 +433,7 @@ unsafe fn object_to_hash(ctx: &mut Ctx, view: &ViewPlan, object: VALUE, opts: &m
 
 /// Inserts every pair at once so the Hash is allocated at its final size.
 #[inline(never)]
-unsafe fn fill_from_stack(
-    ctx: &mut Ctx,
-    view: &ViewPlan,
-    object: VALUE,
-    opts: &mut Opts,
-    result: VALUE,
-) {
+unsafe fn fill_from_stack(ctx: &mut Ctx, view: &ViewPlan, object: VALUE, opts: &mut Opts, result: VALUE) {
     let mut pairs = [NIL; STACK_FIELDS * 2];
     let mut n = 0;
     for f in view.fields.iter() {
@@ -692,11 +617,7 @@ unsafe fn write_other(ctx: &mut Ctx, v: VALUE) {
             enter(ctx);
             let start = ctx.out.len();
             ctx.out.byte(b'{');
-            let mut state = Pairs {
-                ctx,
-                first: true,
-                keys: KeyType::Unknown,
-            };
+            let mut state = Pairs { ctx, first: true, keys: KeyType::Unknown };
             rb_hash_foreach(v, Some(write_pair), &mut state as *mut Pairs as VALUE);
             let mixed = state.keys == KeyType::Mixed;
             ctx.depth -= 1;
@@ -757,8 +678,7 @@ unsafe extern "C" fn write_pair(key: VALUE, value: VALUE, arg: VALUE) -> c_int {
 #[inline]
 unsafe fn write_string(ctx: &mut Ctx, s: VALUE) {
     if is_clean_utf8(s) {
-        ctx.out
-            .quoted(RSTRING_PTR(s) as *const u8, RSTRING_LEN(s) as usize);
+        ctx.out.quoted(RSTRING_PTR(s) as *const u8, RSTRING_LEN(s) as usize);
         keep_alive(s);
     } else {
         delegate(ctx, s);
@@ -795,10 +715,7 @@ unsafe fn delegate(ctx: &mut Ctx, v: VALUE) {
 }
 
 unsafe fn append(ctx: &mut Ctx, s: VALUE) {
-    ctx.out.raw(std::slice::from_raw_parts(
-        RSTRING_PTR(s) as *const u8,
-        RSTRING_LEN(s) as usize,
-    ));
+    ctx.out.raw(std::slice::from_raw_parts(RSTRING_PTR(s) as *const u8, RSTRING_LEN(s) as usize));
     keep_alive(s);
 }
 
@@ -820,12 +737,7 @@ unsafe fn parse(argc: c_int, argv: *const VALUE) -> Option<Call> {
     if !(1..=2).contains(&argc) {
         rb_error_arity(argc, 1, 2);
     }
-    let mut call = Call {
-        object: *argv,
-        root: NIL,
-        meta: NIL,
-        opts: Opts::new(g.sym_default),
-    };
+    let mut call = Call { object: *argv, root: NIL, meta: NIL, opts: Opts::new(g.sym_default) };
     if argc == 2 {
         let options = *argv.add(1);
         if !is_hash(options) || class_of(options) != rb_cHash {
@@ -845,13 +757,8 @@ unsafe fn parse(argc: c_int, argv: *const VALUE) -> Option<Call> {
 }
 
 unsafe fn is_meta(root: VALUE) -> bool {
-    let name = if is_symbol(root) {
-        rb_sym2str(root)
-    } else {
-        root
-    };
-    std::slice::from_raw_parts(RSTRING_PTR(name) as *const u8, RSTRING_LEN(name) as usize)
-        == b"meta"
+    let name = if is_symbol(root) { rb_sym2str(root) } else { root };
+    std::slice::from_raw_parts(RSTRING_PTR(name) as *const u8, RSTRING_LEN(name) as usize) == b"meta"
 }
 
 unsafe fn check_wrapper(call: &Call) {
@@ -922,8 +829,8 @@ unsafe extern "C" fn render(argc: c_int, argv: *const VALUE, klass: VALUE) -> VA
         None => return rb_call_super(argc, argv),
     };
     let mut ctx = Ctx::new(config);
-    let default_generator = rb_ivar_get(config, g.iv_generator) == g.json
-        && rb_ivar_get(config, g.iv_method) == g.sym_generate;
+    let default_generator =
+        rb_ivar_get(config, g.iv_generator) == g.json && rb_ivar_get(config, g.iv_method) == g.sym_generate;
     let root_ok = !truthy(call.root) || is_string(call.root) || is_symbol(call.root);
     // A root called "meta" next to `meta:` is one key written twice, which only a Hash resolves.
     let colliding = truthy(call.meta) && root_ok && truthy(call.root) && is_meta(call.root);
@@ -933,16 +840,8 @@ unsafe extern "C" fn render(argc: c_int, argv: *const VALUE, klass: VALUE) -> VA
     }
 
     let (plan, owner) = plan_for(klass);
-    let view = if plan.native {
-        plan.view(call.opts.view)
-    } else {
-        None
-    };
-    let count = if is_array(call.object) {
-        (RARRAY_LEN(call.object) as usize).max(1)
-    } else {
-        1
-    };
+    let view = if plan.native { plan.view(call.opts.view) } else { None };
+    let count = if is_array(call.object) { (RARRAY_LEN(call.object) as usize).max(1) } else { 1 };
     let estimate = view.map_or(0, |v| v.avg_bytes.get());
     limit_garbage();
     ctx.out = Out::with_capacity(estimate.saturating_mul(count) + estimate / 8 + 64);
@@ -950,11 +849,7 @@ unsafe extern "C" fn render(argc: c_int, argv: *const VALUE, klass: VALUE) -> VA
     if truthy(call.root) {
         enter(&mut ctx);
         ctx.out.byte(b'{');
-        let name = if is_symbol(call.root) {
-            rb_sym2str(call.root)
-        } else {
-            call.root
-        };
+        let name = if is_symbol(call.root) { rb_sym2str(call.root) } else { call.root };
         write_string(&mut ctx, name);
         ctx.out.byte(b':');
     }
@@ -962,8 +857,7 @@ unsafe extern "C" fn render(argc: c_int, argv: *const VALUE, klass: VALUE) -> VA
     write_blueprint(&mut ctx, klass, call.object, &mut call.opts);
     if let Some(view) = view {
         // Rounded up, and never far above the latest render, so one huge object doesn't inflate later buffers.
-        view.avg_bytes
-            .set(((ctx.out.len() - body_start) / count + 2).min(1 << 20));
+        view.avg_bytes.set(((ctx.out.len() - body_start) / count + 2).min(1 << 20));
     }
     check_wrapper(&call);
     if truthy(call.root) {
@@ -1003,11 +897,7 @@ unsafe extern "C" fn hashify(argc: c_int, argv: *const VALUE, klass: VALUE) -> V
     if positional != 1 {
         rb_error_arity(positional, 1, 1);
     }
-    let keywords = if has_keywords {
-        rb_hash_dup(*argv.add(1))
-    } else {
-        rb_hash_new()
-    };
+    let keywords = if has_keywords { rb_hash_dup(*argv.add(1)) } else { rb_hash_new() };
     let ids = [rb_sym2id(g.sym_view_name), rb_sym2id(g.sym_local_options)];
     let mut values = [NIL; 2];
     rb_get_kwargs(keywords, ids.as_ptr(), 2, 0, values.as_mut_ptr());
@@ -1016,13 +906,7 @@ unsafe extern "C" fn hashify(argc: c_int, argv: *const VALUE, klass: VALUE) -> V
     opts.base = values[1];
     let (plan, owner) = plan_for(klass);
     // Reached through `super` when a blueprint overrides `hashify`, so this must not dispatch back to the override.
-    let result = hashify_with(
-        &mut Ctx::new(configuration()),
-        plan,
-        klass,
-        *argv,
-        &mut opts,
-    );
+    let result = hashify_with(&mut Ctx::new(configuration()), plan, klass, *argv, &mut opts);
     keep_alive(owner);
     result
 }

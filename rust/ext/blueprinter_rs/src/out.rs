@@ -18,24 +18,14 @@ const SLACK: usize = 18;
 
 impl Out {
     pub const fn empty() -> Self {
-        Out {
-            string: 0,
-            ptr: std::ptr::null_mut(),
-            len: 0,
-            cap: 0,
-        }
+        Out { string: 0, ptr: std::ptr::null_mut(), len: 0, cap: 0 }
     }
 
     pub unsafe fn with_capacity(cap: usize) -> Self {
         let cap = cap.max(128);
         let string = rb_str_buf_new(cap as _);
         rb_enc_associate_index(string, rb_utf8_encindex());
-        Out {
-            string,
-            ptr: RSTRING_PTR(string) as *mut u8,
-            len: 0,
-            cap,
-        }
+        Out { string, ptr: RSTRING_PTR(string) as *mut u8, len: 0, cap }
     }
 
     #[inline(always)]
@@ -151,14 +141,7 @@ impl Out {
             0x08 => b'b',
             0x0c => b'f',
             _ => {
-                let hex = [
-                    b'\\',
-                    b'u',
-                    b'0',
-                    b'0',
-                    HEX[(b >> 4) as usize],
-                    HEX[(b & 15) as usize],
-                ];
+                let hex = [b'\\', b'u', b'0', b'0', HEX[(b >> 4) as usize], HEX[(b & 15) as usize]];
                 return self.raw(&hex);
             }
         };
@@ -187,14 +170,9 @@ mod simd {
         vst1q_u8(dst, v);
         let hit = vorrq_u8(
             vcltq_u8(v, vdupq_n_u8(0x20)),
-            vorrq_u8(
-                vceqq_u8(v, vdupq_n_u8(b'"')),
-                vceqq_u8(v, vdupq_n_u8(b'\\')),
-            ),
+            vorrq_u8(vceqq_u8(v, vdupq_n_u8(b'"')), vceqq_u8(v, vdupq_n_u8(b'\\'))),
         );
-        let mask = vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(vreinterpretq_u16_u8(
-            hit,
-        ))));
+        let mask = vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(vreinterpretq_u16_u8(hit))));
         (mask.trailing_zeros() / 4) as usize
     }
 }
