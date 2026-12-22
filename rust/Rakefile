@@ -1,0 +1,30 @@
+# frozen_string_literal: true
+
+require 'rbconfig'
+
+EXT_DIR = File.expand_path('ext/blueprinter_rs', __dir__)
+ROOT = File.expand_path('..', __dir__)
+LOAD_FLAGS = "-I#{ROOT}/lib -I#{__dir__}/lib".freeze
+
+desc 'Build the extension into lib/'
+task :compile do
+  sh({ 'RUBY' => RbConfig.ruby }, 'cargo', 'build', '--release', '--locked', '--target-dir', 'target', chdir: EXT_DIR)
+  mkdir_p "#{__dir__}/lib/blueprinter_rs"
+  cp "#{EXT_DIR}/target/release/libblueprinter_rs.#{RbConfig::CONFIG['SOEXT']}",
+     "#{__dir__}/lib/blueprinter_rs/blueprinter_rs.#{RbConfig::CONFIG['DLEXT']}"
+end
+
+desc "Run this gem's specs, then Blueprinter's own specs against the Rust renderer"
+task spec: :compile do
+  Dir.chdir(ROOT) do
+    sh "bundle exec rspec #{LOAD_FLAGS} rust/spec"
+    sh "bundle exec rspec #{LOAD_FLAGS} -r blueprinter_rs"
+  end
+end
+
+desc 'Compare speed and memory with the Ruby renderer'
+task bench: :compile do
+  Dir.chdir(ROOT) { sh 'bundle exec ruby rust/benchmark/compare.rb' }
+end
+
+task default: :spec
